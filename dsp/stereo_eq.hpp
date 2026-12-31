@@ -81,6 +81,25 @@ class StereoEq {
 public:
     const EqSettings& settings() const { return cfg_; }
     float preamp() const { return preamp_; }
+    // Read-only steady-state linear magnitude of the actual float coefficients.
+    // Does not process PCM, predict transients, or authorize output.
+    bool magnitudeDb(double hz, double& db) const {
+        if (!std::isfinite(hz) || hz <= 0 || hz >= 0.5*cfg_.sampleRate) return false;
+        if (cfg_.bypass) { db=0; return true; }
+        const double w=6.2831853071795864769*hz/cfg_.sampleRate;
+        const double c=std::cos(w), s=std::sin(w);
+        const double c2=std::cos(2*w), s2=std::sin(2*w);
+        double value=20*std::log10(double(preamp_));
+        for (const auto& k:c_) {
+            const double bR=k.b0+k.b1*c+k.b2*c2, bI=-k.b1*s-k.b2*s2;
+            const double aR=1+k.a1*c+k.a2*c2, aI=-k.a1*s-k.a2*s2;
+            const double b=bR*bR+bI*bI, a=aR*aR+aI*aI;
+            if (!(a>0 && b>0)) return false;
+            value+=10*std::log10(b/a);
+        }
+        if (!std::isfinite(value)) return false;
+        db=value; return true;
+    }
     void reset() { for (auto& channel:s_) for (auto& state:channel) state=State{}; }
     // Invalid settings leave old config AND state untouched.
     bool configure(const EqSettings& v) {
